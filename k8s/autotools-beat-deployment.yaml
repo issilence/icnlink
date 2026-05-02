@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tools-beat
+  namespace: autotools
+  labels:
+    app: tools-beat
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: tools-beat
+  template:
+    metadata:
+      labels:
+        app: tools-beat
+    spec:
+      containers:
+      - name: tools-beat
+        image: harbor.icandynet.cn/icnlink/autotools:prod_{{IMAGE_TAG}}
+        imagePullPolicy: IfNotPresent
+        command: ["celery"]
+        args:
+          - "-A"
+          - "celery_app"
+          - "beat"
+          - "--loglevel=info"
+        env:
+        - name: TZ
+          value: Asia/Shanghai
+        # 复用 worker 的环境变量配置...
+        - name: REDIS_HOST
+          value: "192.168.123.66"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: REDIS_PASSWORD
+          value: "ZKlo9toZWz0E9uWl"
+        - name: REDIS_DB
+          value: "3"
+        - name: LOCAL_MYSQL_HOST
+          value: "192.168.123.66"
+        - name: LOCAL_MYSQL_USER
+          value: "admin"
+        - name: LOCAL_MYSQL_PASSWORD
+          value: "admin601"
+        - name: LOCAL_MYSQL_DB
+          value: "java_vue"
+        - name: LOCAL_MYSQL_PORT
+          value: "3306"
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi

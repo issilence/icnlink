@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tools-worker
+  namespace: autotools
+  labels:
+    app: tools-worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: tools-worker
+  template:
+    metadata:
+      labels:
+        app: tools-worker
+    spec:
+      containers:
+      - name: tools-worker
+        image: harbor.icandynet.cn/icnlink/autotools:prod_{{IMAGE_TAG}}
+        imagePullPolicy: IfNotPresent
+        command: ["celery"]
+        args:
+          - "-A"
+          - "celery_app"
+          - "worker"
+          - "-Q"
+          - "celery"
+          - "--loglevel=info"
+        env:
+        - name: TZ
+          value: Asia/Shanghai
+        # Redis 配置（用于 Celery Broker）
+        - name: REDIS_HOST
+          value: "192.168.123.66"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: REDIS_PASSWORD
+          value: "ZKlo9toZWz0E9uWl"
+        - name: REDIS_DB
+          value: "3"
+        # MySQL 配置
+        - name: LOCAL_MYSQL_HOST
+          value: "192.168.123.66"
+        - name: LOCAL_MYSQL_USER
+          value: "admin"
+        - name: LOCAL_MYSQL_PASSWORD
+          value: "admin601"
+        - name: LOCAL_MYSQL_DB
+          value: "java_vue"
+        - name: LOCAL_MYSQL_PORT
+          value: "3306"
+        # 其他配置
+        - name: MYSQL_HOST
+          value: "192.168.123.88"
+        - name: MYSQL_USER
+          value: "icnlink"
+        - name: MYSQL_PASSWORD
+          value: "CBZmDhaxiapxrNbS"
+        - name: MYSQL_DB
+          value: "icnlink"
+        - name: MYSQL_PORT
+          value: "3306"
+        - name: MYSQL_CHARSET
+          value: "utf8mb4"
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+          requests:
+            cpu: 200m
+            memory: 256Mi
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - "celery -A celery_app inspect ping --timeout 5 || exit 1"
+          initialDelaySeconds: 30
+          periodSeconds: 60
+          timeoutSeconds: 10
+          failureThreshold: 3

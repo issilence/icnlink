@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>趣味题生成审核工作台</title>
+    <link href="/static/lib/fontawesome/css/all.min.css" rel="stylesheet">
+    <script src="/static/lib/tailwind.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#18181b',
+                        secondary: '#71717a',
+                        danger: '#ef4444',
+                        success: '#22c55e',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        .transition-all-300 {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        textarea::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        textarea::-webkit-scrollbar-track {
+            background: #f4f4f5;
+        }
+
+        textarea::-webkit-scrollbar-thumb {
+            background: #d4d4d8;
+            border-radius: 3px;
+        }
+
+        textarea::-webkit-scrollbar-thumb:hover {
+            background: #a1a1aa;
+        }
+
+        .collapse-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease-out;
+        }
+
+        .collapse-content.active {
+            max-height: 2000px;
+        }
+
+        /* Toast 动画 */
+        .toast-enter {
+            animation: toastIn 0.3s ease-out;
+        }
+
+        .toast-exit {
+            animation: toastOut 0.3s ease-in forwards;
+        }
+
+        @keyframes toastIn {
+            from {
+                opacity: 0;
+                transform: translateX(60px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes toastOut {
+            from {
+                opacity: 1;
+                transform: translateX(0);
+            }
+
+            to {
+                opacity: 0;
+                transform: translateX(60px);
+            }
+        }
+
+        /* 确认弹窗遮罩 */
+        .modal-backdrop {
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(2px);
+        }
+
+        .modal-enter {
+            animation: modalIn 0.2s ease-out;
+        }
+
+        @keyframes modalIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 text-gray-900 min-h-screen">
+    <!-- Toast 容器 -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 确认弹窗 -->
+    <div id="confirm-modal" class="fixed inset-0 z-[110] hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-xl shadow-2xl max-w-md w-full mx-4 modal-enter">
+            <div class="p-6">
+                <div class="flex items-center gap-3 mb-4">
+                    <div id="modal-icon" class="w-10 h-10 rounded-full flex items-center justify-center"></div>
+                    <h3 id="modal-title" class="text-lg font-bold text-gray-900"></h3>
+                </div>
+                <p id="modal-message" class="text-gray-600 text-sm leading-relaxed"></p>
+            </div>
+            <div class="px-6 pb-6 flex justify-end gap-3">
+                <button onclick="closeConfirmModal()"
+                    class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors">
+                    取消
+                </button>
+                <button id="modal-confirm-btn" onclick=""
+                    class="px-4 py-2 text-white text-sm font-medium rounded-lg transition-colors">
+                    确认执行
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Batch Action Floating Bar -->
+    <div id="batch-bar"
+        class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] transform translate-y-full transition-transform duration-300 z-40">
+        <div
+            class="max-w-7xl mx-auto px-4 py-3 sm:py-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center justify-between w-full sm:w-auto gap-4">
+                <span class="text-sm font-medium text-gray-900">已选择 <span id="mobile-selected-count"
+                        class="font-bold">0</span> 项</span>
+                <button onclick="resetSelection()"
+                    class="text-xs sm:text-sm text-gray-500 hover:text-gray-900 underline">取消选择</button>
+            </div>
+            <div class="flex items-center justify-center w-full sm:w-auto gap-2 sm:gap-3">
+                <button onclick="showBatchConfirm('reject')"
+                    class="flex-1 sm:flex-none px-3 sm:px-4 py-2 bg-white border border-gray-300 text-gray-700 text-xs sm:text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors">
+                    拒绝
+                </button>
+                <button onclick="showBatchConfirm('regenerate')"
+                    class="flex-1 sm:flex-none px-3 sm:px-4 py-2 bg-white border border-amber-200 text-amber-700 text-xs sm:text-sm font-medium rounded-lg hover:bg-amber-50 transition-colors">
+                    重绘
+                </button>
+                <button onclick="showBatchConfirm('approve')"
+                    class="flex-1 sm:flex-none px-6 py-2 bg-black text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors shadow-sm">
+                    通过
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation -->
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <!-- Logo / Title -->
+                <div class="flex items-center gap-8">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-200">
+                            <i class="fas fa-layer-group"></i>
+                        </div>
+                        <h1 class="text-lg font-bold tracking-tight text-gray-900">
+                            iCandy <span class="text-blue-600">综合平台</span>
+                        </h1>
+                    </div>
+
+                    <div class="hidden md:flex items-center gap-1 bg-gray-100/50 p-1 rounded-xl">
+                        <a href="/" class="px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 rounded-lg transition-all">图片审核</a>
+                        <a href="/quiz_review" class="px-4 py-2 text-sm font-bold text-blue-600 bg-white shadow-sm rounded-lg transition-all">文本审核</a>
+                        <a href="/tts_console" class="px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 rounded-lg transition-all">TTS 控制台</a>
+                    </div>
+
+                    <!-- Health check display -->
+                    <div id="llm-api-status"
+                        class="hidden sm:flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider border-l border-gray-200 pl-6 h-6">
+                        <span class="w-1.5 h-1.5 rounded-full bg-gray-300 status-ping"></span>
+                        <span class="status-text text-gray-500">LLM 检测中...</span>
+                    </div>
+                </div>
+
+                <!-- Right Side Stats -->
+                <div class="flex items-center gap-2 sm:gap-4">
+                    <div
+                        class="px-3 py-1 bg-gray-100 rounded-full border border-gray-200 text-xs sm:text-sm font-medium text-gray-600 flex items-center gap-1 sm:gap-2">
+                        <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-blue-500"></span>
+                        <span class="hidden sm:inline">待审核</span> <span id="task-count">{{ tasks|length }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-32">
+
+        <!-- Stats Grid (Premium Styling) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            <!-- Card 1: Pending Review -->
+            <div
+                class="bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-shadow group">
+                <div class="flex items-center justify-between mb-2 text-indigo-400">
+                    <span class="text-[10px] font-bold uppercase tracking-widest">当前待审核</span>
+                    <div
+                        class="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center group-hover:bg-indigo-500 group-hover:text-white transition-colors">
+                        <i class="fas fa-clipboard-list text-xs"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <div class="text-3xl font-bold text-gray-900 tracking-tight" id="stat-pending-review-count">{{
+                        tasks|length }}</div>
+                    <span class="text-xs text-gray-400 font-medium">个题目</span>
+                </div>
+            </div>
+
+            <!-- Card 2: Generating Queue -->
+            <div
+                class="bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-shadow group relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2 text-blue-400">
+                    <span class="text-[10px] font-bold uppercase tracking-widest">生成队列中</span>
+                    <div
+                        class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition-colors">
+                        <i class="fas fa-magic text-xs"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <div class="text-3xl font-bold text-gray-900 tracking-tight" id="stat-processing-count">0</div>
+                    <span class="text-xs text-gray-400 font-medium">正在生成</span>
+                </div>
+                <!-- 各任务实时进度 -->
+                <div id="progress-list"
+                    class="mt-4 space-y-2 border-t border-blue-50/50 pt-3 max-h-24 overflow-y-auto scrollbar-hide">
+                </div>
+            </div>
+
+            <!-- Card 3: System Status -->
+            <div
+                class="hidden lg:flex bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-gray-100 shadow-sm items-center justify-between">
+                <div>
+                    <span class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1 block">系统状态</span>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                        <span class="text-sm font-semibold text-gray-700">服务正常运行</span>
+                    </div>
+                </div>
+                <button onclick="location.reload()"
+                    class="p-2 hover:bg-gray-50 rounded-lg text-gray-400 transition-colors" title="手动刷新全页">
+                    <i class="fas fa-sync-alt text-sm"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Header Section -->
+        <div class="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-gray-900 font-display">题目审核</h2>
+                <p class="text-gray-500 mt-1 text-sm">审核模型生成的趣味题结构。通过：自动入库并级联配图；重绘：优化提示词并重新生成。</p>
+            </div>
+        </div>
+
+        {% if tasks %}
+        <!-- Actions & Control Bar -->
+        <div class="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="selectAll" onclick="toggleSelectAll()"
+                        class="w-4 h-4 text-black rounded border-gray-300 focus:ring-black cursor-pointer">
+                    <label for="selectAll"
+                        class="text-sm font-medium text-gray-700 cursor-pointer select-none">全选</label>
+                </div>
+                <div id="selected-count-header" class="text-xs text-gray-400">已选 <strong class="text-gray-600"
+                        id="header-selected-count">0</strong> 项</div>
+            </div>
+            <div class="flex items-center justify-between sm:justify-end gap-4">
+                <button id="refreshNewBtn" onclick="refreshNewTasks()"
+                    class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2 whitespace-nowrap">
+                    <i class="fas fa-sync-alt" id="refresh-icon"></i> <span>刷新</span>
+                </button>
+            </div>
+        </div>
+        <div class="space-y-6" id="tasks-container">
+            {% for task in tasks %}
+            <article class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden task-card"
+                id="task-{{ task.id }}" data-quiz-no="{{ task.quiz_no }}" data-version="{{ task.version }}">
+                <div class="p-3 sm:p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center cursor-pointer min-w-0"
+                    onclick="toggleTaskDetails('{{ task.id }}')">
+                    <div class="flex items-center min-w-0 mr-2">
+                        <input type="checkbox"
+                            class="task-checkbox w-4 h-4 text-black rounded border-gray-300 focus:ring-black mr-2 sm:mr-3 flex-shrink-0"
+                            value="{{ task.id }}" onclick="event.stopPropagation(); updateSelectedCount()">
+                        <span class="px-1.5 py-0.5 bg-black text-white text-[10px] font-bold rounded mr-2 flex-shrink-0">#{{ task.quiz_no }}</span>
+                        <span class="text-sm font-medium text-gray-900 truncate flex-1" title="{{ task.title }}">{{ task.title }}</span>
+                        {% if task.retry_count and task.retry_count > 0 or task.history_json %}
+                        <span class="ml-2 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] rounded-full flex-shrink-0 whitespace-nowrap border border-amber-200" title="{% if task.history_json %}有 {{ task.history_json|length }} 次修改记录{% endif %}">
+                            <i class="fas fa-history mr-0.5"></i>重试 {{ task.retry_count or 0 }} 次
+                        </span>
+                        {% endif %}
+                    </div>
+                    <div class="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+                        <span class="text-[10px] sm:text-xs text-gray-400 whitespace-nowrap"><i class="far fa-clock"></i> {{ task.created_at.strftime('%H:%M') }}</span>
+                        <i class="fas fa-chevron-down text-gray-400 transition-transform text-xs" id="icon-{{ task.id }}"></i>
+                    </div>
+                </div>
+
+        <div class="collapse-content" id="content-{{ task.id }}">
+            <div class="p-6">
+                <!-- Detailed Info Bar -->
+                <div class="mb-4 flex flex-wrap items-center gap-4 text-xs text-gray-500 border-b border-gray-100 pb-4">
+                    <span title="创建时间"><i class="far fa-calendar-alt mr-1"></i> {{ task.created_at.strftime('%Y-%m-%d
+                        %H:%M:%S') }}</span>
+                    <span title="任务 ID" class="font-mono">ID: {{ task.id }}</span>
+                </div>
+                {% if task.status == 'failed' %}
+                <div class="mb-4 p-4 bg-red-50 border border-red-200 rounded-md">
+                    <h4 class="text-red-800 font-semibold mb-2">生成异常</h4>
+                    <p class="text-red-600 text-sm whitespace-pre-wrap">{{ task.error_msg }}</p>
+                </div>
+                {% endif %}
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Left: Raw JSON Editor -->
+                    <div class="flex flex-col h-full">
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">最终 JSON 结果 (可直接编辑)</label>
+                        <textarea id="json-{{ task.id }}"
+                            class="w-full flex-grow rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black font-mono text-sm p-3 min-h-[400px] whitespace-pre"
+                            spellcheck="false">{% if task.generated_json %}{{ task.generated_json | tojson(indent=2) }}{% else %}无有效 JSON{% endif %}</textarea>
+                        <p class="text-xs text-gray-400 mt-2">修改后请务必确保 JSON 语法正确。</p>
+                    </div>
+
+                    <!-- Right: Editable Prompt + Preview -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-semibold text-gray-700">生成所用 Prompt
+                                <span class="text-xs text-gray-400 font-normal ml-1">(可编辑，重新生成时将使用修改后的版本)</span>
+                            </label>
+                        </div>
+                        <textarea id="prompt-{{ task.id }}"
+                            class="w-full rounded-md border-gray-200 bg-gray-50 text-sm p-3 text-gray-700 mb-4 h-48 resize-y focus:border-black focus:ring-black whitespace-pre-wrap"
+                            spellcheck="false">{{ task.prompt }}</textarea>
+
+                        <!-- Preview -->
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">解析预览</label>
+                        <div id="preview-{{ task.id }}"
+                            class="w-full bg-slate-50 border border-slate-200 rounded-md p-4 text-sm max-h-[500px] overflow-y-auto text-slate-700">
+                            <button onclick="formatAndPreviewJSON('{{ task.id }}')"
+                                class="px-3 py-1 bg-white border border-gray-300 text-xs rounded shadow-sm mb-3 hover:bg-gray-50">格式化并预览配置</button>
+                            <div id="preview-content-{{ task.id }}" class="hidden"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Bar -->
+                <div class="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between">
+                    <button onclick="reviewQuiz('{{ task.id }}', 'reject')"
+                        class="px-4 py-2 bg-white border border-red-300 text-red-600 text-sm font-medium rounded-md hover:bg-red-50 transition-colors">
+                        <i class="fas fa-trash-alt mr-1"></i> 丢弃此任务
+                    </button>
+                    <div class="flex gap-3">
+                        <button onclick="reviewQuiz('{{ task.id }}', 'regenerate')"
+                            class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50 flex items-center gap-2">
+                            <i class="fas fa-sync-alt"></i> 重新下发生成任务
+                        </button>
+                        <button onclick="reviewQuiz('{{ task.id }}', 'approve')"
+                            class="px-6 py-2 bg-black text-white text-sm font-medium rounded-md hover:bg-gray-800 transition-colors shadow-sm flex items-center gap-2">
+                            <i class="fas fa-check"></i> 确认审核，并自动入库配图
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </article>
+        {% endfor %}
+        </div>
+        {% else %}
+        <!-- Empty State -->
+        <div class="flex flex-col items-center justify-center py-24 text-center">
+            <div class="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mb-6">
+                <i class="fas fa-clipboard-check text-3xl text-gray-400"></i>
+            </div>
+            <h3 class="text-xl font-semibold text-gray-900 mb-2">无待审核任务</h3>
+            <p class="text-gray-500 max-w-sm">目前没有需要审核的趣味题文本内容。</p>
+            <button onclick="location.reload()"
+                class="mt-8 px-6 py-2 bg-black text-white text-sm font-medium rounded-full hover:bg-gray-800 transition-colors">
+                刷新列表
+            </button>
+        </div>
+        {% endif %}
+    </main>
+
+    <script>
+        // 初始化刷新时间 (使用服务器传来的当前时间或客户端当前时间)
+        let lastRefreshTime = new Date().toISOString();
+
+        // ===== 锁定机制 =====
+        const reviewerId = (function () {
+            let id = localStorage.getItem('reviewer_id');
+            if (!id) {
+                id = 'User_' + Math.random().toString(36).substr(2, 9);
+                localStorage.setItem('reviewer_id', id);
+            }
+            return id;
+        })();
+
+        let activeLocks = new Set(); // 保持此变量以兼容存量逻辑，但不再调用加锁接口
+
+        // ===== Toast 组件 =====
+        function showToast(message, type = 'success', duration = 3000) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const icons = {
+                success: 'fas fa-check-circle text-green-500',
+                error: 'fas fa-times-circle text-red-500',
+                warning: 'fas fa-exclamation-triangle text-amber-500',
+                info: 'fas fa-info-circle text-blue-500',
+            };
+            const bgColors = {
+                success: 'border-green-200 bg-green-50',
+                error: 'border-red-200 bg-red-50',
+                warning: 'border-amber-200 bg-amber-50',
+                info: 'border-blue-200 bg-blue-50',
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg text-sm toast-enter ${bgColors[type] || bgColors.info}`;
+            toast.innerHTML = `<i class="${icons[type] || icons.info}"></i><span class="text-gray-800">${message}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.remove('toast-enter');
+                toast.classList.add('toast-exit');
+                toast.addEventListener('animationend', () => toast.remove());
+            }, duration);
+        }
+
+        let isRequesting = false;
+        let pendingConfirmAction = null;
+
+        function showConfirmModal(title, message, confirmText, type, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            const iconEl = document.getElementById('modal-icon');
+            const titleEl = document.getElementById('modal-title');
+            const msgEl = document.getElementById('modal-message');
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+
+            titleEl.textContent = title;
+            msgEl.textContent = message;
+            confirmBtn.textContent = confirmText;
+
+            if (type === 'danger') {
+                iconEl.className = 'w-10 h-10 rounded-full flex items-center justify-center bg-red-100';
+                iconEl.innerHTML = '<i class="fas fa-exclamation-triangle text-red-600"></i>';
+                confirmBtn.className = 'px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition-colors';
+            } else {
+                iconEl.className = 'w-10 h-10 rounded-full flex items-center justify-center bg-gray-100';
+                iconEl.innerHTML = '<i class="fas fa-question-circle text-gray-600"></i>';
+                confirmBtn.className = 'px-4 py-2 bg-black text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors';
+            }
+
+            pendingConfirmAction = onConfirm;
+            confirmBtn.onclick = () => {
+                const action = pendingConfirmAction;
+                closeConfirmModal();
+                if (action) action();
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingConfirmAction = null;
+        }
+
+        // ===== 选中计数 =====
+        function updateSelectedCount() {
+            const checked = document.querySelectorAll('.task-checkbox:checked').length;
+
+            // 更新顶部计数
+            const headerCount = document.getElementById('header-selected-count');
+            if (headerCount) headerCount.innerText = checked;
+
+            // 更新底部浮动条计数
+            const mobileCountEl = document.getElementById('mobile-selected-count');
+            if (mobileCountEl) mobileCountEl.innerText = checked;
+
+            // 控制底部悬浮条显示 (全端统一)
+            const batchBar = document.getElementById('batch-bar');
+            if (batchBar) {
+                if (checked > 0) {
+                    batchBar.classList.remove('translate-y-full');
+                } else {
+                    batchBar.classList.add('translate-y-full');
+                }
+            }
+
+            // 更新全选框状态
+            const allCheckboxes = document.querySelectorAll('.task-checkbox');
+            const selectAll = document.getElementById('selectAll');
+            if (selectAll) {
+                selectAll.checked = allCheckboxes.length > 0 && checked === allCheckboxes.length;
+                selectAll.indeterminate = checked > 0 && checked < allCheckboxes.length;
+            }
+        }
+
+        // ===== 折叠展开 =====
+        async function toggleTaskDetails(taskId) {
+            const content = document.getElementById(`content-${taskId}`);
+            const icon = document.getElementById(`icon-${taskId}`);
+            if (content.classList.contains('active')) {
+                content.classList.remove('active');
+                icon.style.transform = 'rotate(0deg)';
+                activeLocks.delete(taskId);
+            } else {
+                activeLocks.add(taskId);
+                content.classList.add('active');
+                icon.style.transform = 'rotate(180deg)';
+                formatAndPreviewJSON(taskId);
+            }
+        }
+
+        // ===== 统计信息更新 =====
+        async function updateStats() {
+            try {
+                const res = await fetch('/api/quiz/stats');
+                const data = await res.json();
+
+                document.getElementById('stat-pending-review-count').innerText = data.pending_review_count;
+                document.getElementById('stat-processing-count').innerText = data.processing_count;
+                document.getElementById('task-count').innerText = data.pending_review_count;
+
+                const llmStatus = document.getElementById('llm-api-status');
+                if (llmStatus) {
+                    const ping = llmStatus.querySelector('.status-ping');
+                    const text = llmStatus.querySelector('.status-text');
+                    if (data.is_llm_available) {
+                        ping.className = 'w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse';
+                        text.innerText = 'LLM 在线';
+                        text.className = 'status-text text-green-600';
+                    } else {
+                        ping.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+                        text.innerText = 'LLM 离线';
+                        text.className = 'status-text text-red-600';
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to update stats", e);
+            }
+        }
+
+        // 定时轮询统计信息
+        setInterval(updateStats, 10000);
+        async function updatePendingProgress() {
+            try {
+                const res = await fetch("/api/quiz/tasks/progress?status=pending");
+                if (!res.ok) return;
+                const tasks = await res.json();
+                const list = document.getElementById("progress-list");
+                const countEl = document.getElementById("stat-processing-count");
+                if (countEl) countEl.innerText = tasks.length;
+                if (!list) return;
+                if (tasks.length === 0) {
+                    list.innerHTML = "";
+                    return;
+                }
+                
+                // 优先展示正在执行的任务（有进度消息且不是等待中）
+                tasks.sort((a, b) => {
+                    const aExec = (a.progress_msg && a.progress_msg !== '等待中...') ? 1 : 0;
+                    const bExec = (b.progress_msg && b.progress_msg !== '等待中...') ? 1 : 0;
+                    if (aExec !== bExec) return bExec - aExec;
+                    // 同类状态按更新时间降序
+                    return new Date(b.updated_at) - new Date(a.updated_at);
+                });
+
+                list.innerHTML = tasks.slice(0, 5).map(t => `
+                    <div class="flex items-center gap-1.5 text-[10px] text-gray-500 truncate">
+                        <i class="fas fa-circle-notch fa-spin text-blue-400 flex-shrink-0"></i>
+                        <span class="truncate" title="${t.title || t.quiz_no}">
+                            ${(t.title || t.quiz_no || "").substring(0, 10)}
+                        </span>
+                        <span class="text-gray-400 truncate flex-1" title="${t.progress_msg || ""}">
+                            ${t.progress_msg || "等待中..."}
+                        </span>
+                    </div>
+                `).join("");
+                if (tasks.length > 5) {
+                    list.innerHTML += `<div class="text-[10px] text-gray-400">和另外 ${tasks.length - 5} 个任务...</div>`;
+                }
+            } catch (e) { }
+        }
+        setInterval(updatePendingProgress, 8000);
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateStats();
+            updatePendingProgress();
+            const firstActiveIcon = document.querySelector('.collapse-content.active');
+            if (firstActiveIcon) {
+                const id = firstActiveIcon.id.replace('content-', '');
+                document.getElementById(`icon-${id}`).style.transform = 'rotate(180deg)';
+                formatAndPreviewJSON(id);
+            }
+        });
+
+        // ===== 全选 =====
+        function toggleSelectAll(selectAllCheckbox) {
+            const isChecked = selectAllCheckbox ? selectAllCheckbox.checked : document.getElementById('selectAll').checked;
+            const checkboxes = document.querySelectorAll('.task-checkbox');
+            checkboxes.forEach(cb => { cb.checked = isChecked; });
+            updateSelectedCount();
+        }
+
+        // ===== 批量操作确认弹窗 =====
+        function showBatchConfirm(action) {
+            const checkboxes = document.querySelectorAll('.task-checkbox:checked');
+            if (checkboxes.length === 0) {
+                showToast('请先勾选需要操作的任务！', 'warning');
+                return;
+            }
+            const count = checkboxes.length;
+
+            if (action === 'approve') {
+                showConfirmModal(
+                    '批量确认审核',
+                    `确定要批量确认选中的 ${count} 个任务，并自动入库配图吗？`,
+                    '确认提交',
+                    'normal',
+                    () => executeBatchApprove()
+                );
+            } else if (action === 'reject') {
+                showConfirmModal(
+                    '批量丢弃任务',
+                    `确定要丢弃选中的 ${count} 个任务吗？此操作不可恢复，丢弃后需要重新创建。`,
+                    '确认丢弃',
+                    'danger',
+                    () => executeBatchAction('reject')
+                );
+            } else if (action === 'regenerate') {
+                showConfirmModal(
+                    '批量重新生成',
+                    `确定要重新生成选中的 ${count} 个任务吗？现有生成结果将被新结果覆盖。`,
+                    '确认重新生成',
+                    'normal',
+                    () => executeBatchAction('regenerate')
+                );
+            }
+        }
+
+        // ===== 批量确认通过（逐条调用，兼容 JSON 校验逻辑） =====
+        async function executeBatchApprove() {
+            if (isRequesting) return;
+            const checkboxes = document.querySelectorAll('.task-checkbox:checked');
+            if (checkboxes.length === 0) return;
+
+            const taskIds = Array.from(checkboxes).map(cb => cb.value);
+            taskIds.forEach(id => activeLocks.add(id));
+
+            isRequesting = true;
+
+            let successCount = 0;
+            let failCount = 0;
+
+            for (const cb of checkboxes) {
+                const taskId = cb.value;
+                const card = document.getElementById(`task-${taskId}`);
+                const version = card ? card.getAttribute('data-version') : null;
+                const finalJsonStr = document.getElementById(`json-${taskId}`).value;
+                let finalJsonObj = null;
+                try {
+                    finalJsonObj = JSON.parse(finalJsonStr);
+                    if (!finalJsonObj.quiz_no || !finalJsonObj.title || !finalJsonObj.questions || !finalJsonObj.results) {
+                        failCount++;
+                        continue;
+                    }
+                } catch (e) {
+                    failCount++;
+                    continue;
+                }
+
+                try {
+                    const res = await fetch(`/api/quiz/quizzes/${taskId}/review`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            action: 'approve',
+                            final_json: finalJsonObj,
+                            version: version ? parseInt(version) : null,
+                            reviewer_id: reviewerId
+                        })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        successCount++;
+                        removeTaskCardByGroup(taskId);
+                    } else {
+                        failCount++;
+                    }
+                } catch (e) {
+                    failCount++;
+                }
+            }
+
+            if (failCount > 0) {
+                showToast(`批量确认完成：成功 ${successCount}，失败 ${failCount}（JSON格式异常、被他人锁定或网络错误）`, 'warning', 4000);
+            } else {
+                showToast(`批量确认完成：成功 ${successCount} 个`, 'success');
+            }
+            resetSelection();
+            isRequesting = false;
+        }
+
+        // ===== 批量丢弃 / 重新生成（调用 batch-action API） =====
+        async function executeBatchAction(action) {
+            if (isRequesting) return;
+            const checkboxes = document.querySelectorAll('.task-checkbox:checked');
+            if (checkboxes.length === 0) return;
+            isRequesting = true;
+
+            const tasksData = Array.from(checkboxes).map(cb => {
+                const taskId = cb.value;
+                const card = document.getElementById(`task-${taskId}`);
+                const version = card ? card.getAttribute('data-version') : null;
+                const promptEl = document.getElementById(`prompt-${taskId}`);
+                const jsonEl = document.getElementById(`json-${taskId}`);
+                let finalJsonObj = null;
+                if (jsonEl) {
+                    try { finalJsonObj = JSON.parse(jsonEl.value); } catch (e) { }
+                }
+                return {
+                    task_id: taskId,
+                    custom_prompt: promptEl ? promptEl.value : null,
+                    final_json: finalJsonObj,
+                    version: version ? parseInt(version) : null
+                };
+            });
+
+            try {
+                const taskIds = tasksData.map(t => t.task_id);
+                taskIds.forEach(id => activeLocks.add(id));
+
+                const res = await fetch('/api/quiz/batch-action', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tasks: tasksData, action: action, reviewer_id: reviewerId })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    const actionName = action === 'reject' ? '丢弃' : '重新生成';
+                    if (action === 'reject' || action === 'regenerate') {
+                        tasksData.forEach(item => removeTaskCardByGroup(item.task_id));
+                    }
+                    if (data.fail_count > 0) {
+                        showToast(`批量${actionName}完成：成功 ${data.success_count}，失败 ${data.fail_count}`, 'warning', 4000);
+                    } else {
+                        showToast(`批量${actionName}完成：${data.success_count} 个任务已处理`, 'success');
+                    }
+                    tasksData.forEach(t => activeLocks.delete(t.task_id));
+                } else {
+                    showToast('操作失败：' + (data.error || '未知错误'), 'error');
+                }
+            } catch (e) {
+                showToast('网络错误：' + e.message, 'error');
+            } finally {
+                isRequesting = false;
+                resetSelection();
+            }
+        }
+
+        // ===== 移除卡片动画 =====
+        function removeTaskCardByGroup(taskId) {
+            const card = document.getElementById(`task-${taskId}`);
+            if (card) {
+                const quizNo = card.getAttribute('data-quiz-no');
+                const allCards = document.querySelectorAll(`article[data-quiz-no="${quizNo}"]`);
+                allCards.forEach(c => {
+                    c.style.transition = 'opacity 0.3s, transform 0.3s';
+                    c.style.opacity = '0';
+                    c.style.transform = 'translateX(20px)';
+                    setTimeout(() => {
+                        c.remove();
+                        const countEl = document.getElementById('task-count');
+                        if (countEl) countEl.innerText = Math.max(0, parseInt(countEl.innerText) - 1);
+                    }, 300);
+                });
+            }
+        }
+
+        // ===== 重置选择状态 =====
+        function resetSelection() {
+            const selectAll = document.getElementById('selectAll');
+            if (selectAll) selectAll.checked = false;
+            updateSelectedCount();
+        }
+
+        // ===== 格式化预览 =====
+        function formatAndPreviewJSON(taskId) {
+            const textarea = document.getElementById(`json-${taskId}`);
+            const previewContainer = document.getElementById(`preview-content-${taskId}`);
+            previewContainer.classList.remove('hidden');
+
+            try {
+                let parsed = JSON.parse(textarea.value);
+                textarea.value = JSON.stringify(parsed, null, 2);
+
+                let html = `<h4 class="font-bold text-gray-900">${parsed.title || '无标题'}</h4>`;
+                html += `<p class="text-xs text-gray-500 mb-4">${parsed.description || ''}</p>`;
+
+                if (parsed.questions && Array.isArray(parsed.questions)) {
+                    html += `<p class="font-semibold text-sm mb-2">问题列表 (${parsed.questions.length}):</p><ul class="list-disc pl-5 mb-4 text-xs space-y-2">`;
+                    parsed.questions.forEach((q, i) => {
+                        html += `<li><strong>Q${i + 1}:</strong> ${q.text}<br><span class="text-gray-500 flex flex-wrap gap-2 mt-1">`;
+                        (q.options || []).forEach(opt => {
+                            html += `<span class="bg-gray-200 px-1 rounded">${opt.text} (${opt.score}分)</span>`;
+                        });
+                        html += `</span></li>`;
+                    });
+                    html += `</ul>`;
+                }
+
+                if (parsed.results && Array.isArray(parsed.results)) {
+                    html += `<p class="font-semibold text-sm mb-2">结果列表 (${parsed.results.length}):</p><ul class="list-disc pl-5 text-xs text-gray-600 mb-2 space-y-1">`;
+                    parsed.results.forEach((r) => {
+                        html += `<li><strong>${r.min_score}-${r.max_score}分:</strong> ${r.title}</li>`;
+                    });
+                    html += `</ul>`;
+                }
+
+                previewContainer.innerHTML = html;
+                previewContainer.classList.remove('text-red-600');
+            } catch (e) {
+                previewContainer.innerHTML = `<i class="fas fa-times-circle"></i> JSON解析错误或语法异常: ${e.message}`;
+                previewContainer.classList.add('text-red-600');
+            }
+        }
+
+        // ===== 单条审核操作 =====
+        async function reviewQuiz(taskId, action) {
+            const btn = event.currentTarget;
+            let finalJsonStr = null;
+            let finalJsonObj = null;
+
+            if (action === 'approve') {
+                finalJsonStr = document.getElementById(`json-${taskId}`).value;
+                try {
+                    finalJsonObj = JSON.parse(finalJsonStr);
+                    if (!finalJsonObj.quiz_no || !finalJsonObj.title || !finalJsonObj.questions || !finalJsonObj.results) {
+                        showConfirmModal(
+                            '字段缺失警告',
+                            'JSON 缺少必要的顶级字段 (quiz_no, title, questions, results)，可能导致业务异常。确认要强制提交吗？',
+                            '强制提交',
+                            'danger',
+                            () => doReview(taskId, action, finalJsonObj, btn)
+                        );
+                        return;
+                    }
+                } catch (e) {
+                    showToast('JSON验证失败，无法通过，请修复语法错误！\n' + e.message, 'error', 5000);
+                    return;
+                }
+            } else if (action === 'reject') {
+                showConfirmModal(
+                    '丢弃任务',
+                    '确定要丢弃此测试题吗？此操作不可恢复。',
+                    '确认丢弃',
+                    'danger',
+                    () => doReview(taskId, action, null, btn)
+                );
+                return;
+            } else if (action === 'regenerate') {
+                showConfirmModal(
+                    '重新生成',
+                    '确定要重新生成此测试题吗？将使用当前编辑的 Prompt 重新生成。',
+                    '确认重新生成',
+                    'normal',
+                    () => doReview(taskId, action, null, btn)
+                );
+                return;
+            }
+
+            doReview(taskId, action, finalJsonObj, btn);
+        }
+
+        async function doReview(taskId, action, finalJsonObj, btn) {
+            if (isRequesting) return;
+            isRequesting = true;
+
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 处理中...';
+            btn.disabled = true;
+
+            const card = document.getElementById(`task-${taskId}`);
+            const version = card ? card.getAttribute('data-version') : null;
+
+            const payload = {
+                action: action,
+                version: version ? parseInt(version) : null
+            };
+            if (finalJsonObj) payload.final_json = finalJsonObj;
+
+            // 重新生成时传递自定义 Prompt
+            if (action === 'regenerate') {
+                const promptEl = document.getElementById(`prompt-${taskId}`);
+                if (promptEl) payload.custom_prompt = promptEl.value;
+            }
+
+            try {
+                const res = await fetch(`/api/quiz/quizzes/${taskId}/review`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...payload, reviewer_id: reviewerId })
+                });
+
+                const data = await res.json();
+
+                if (res.status === 409) {
+                    showToast('操作失败：该任务已被他人修改，请刷新页面后重试', 'error', 5000);
+                    btn.innerHTML = originalHtml;
+                    btn.disabled = false;
+                    isRequesting = false;
+                    return;
+                }
+
+                if (data.success) {
+                    const msgs = {
+                        approve: '已进入自动入库与级联配图队列',
+                        reject: '任务已丢弃',
+                        regenerate: '重新生成任务已下发',
+                    };
+                    showToast(msgs[action] || '操作成功', 'success');
+                    removeTaskCardByGroup(taskId);
+                    activeLocks.delete(taskId);
+                } else {
+                    showToast('错误：' + (data.error || '未知错误'), 'error');
+                }
+            } catch (e) {
+                showToast('网络错误：' + e.message, 'error');
+            } finally {
+                btn.innerHTML = originalHtml;
+                btn.disabled = false;
+                isRequesting = false;
+            }
+        }
+
+        // ===== 增量刷新逻辑 =====
+        async function refreshNewTasks() {
+            const btn = document.getElementById('refreshNewBtn');
+            const icon = document.getElementById('refresh-icon');
+            if (btn.disabled) return;
+
+            btn.disabled = true;
+            icon.classList.add('fa-spin');
+
+            try {
+                const res = await fetch(`/api/quiz/new-tasks?since=${lastRefreshTime}`);
+                const tasks = await res.json();
+
+                if (tasks.length > 0) {
+                    const container = document.getElementById('tasks-container');
+                    if (!container) {
+                        location.reload();
+                        return;
+                    }
+
+                    let updateCount = 0;
+                    let newCount = 0;
+
+                    tasks.forEach(task => {
+                        const existingCard = document.getElementById(`task-${task.id}`);
+                        if (existingCard) {
+                            // 如果卡片当前处于展开状态（用户可能正在编辑），则跳过更新，防止“回档”
+                            // 这样用户提交时，如果版本不一致，后端会触发 409 冲突，这才是正确的乐观锁行为
+                            const content = existingCard.querySelector('.collapse-content');
+                            if (content && content.classList.contains('active')) {
+                                console.log(`Task ${task.id} is being edited, skipping background refresh.`);
+                                return;
+                            }
+
+                            // 更新已存在的卡片
+                            const finalTaskCardHtml = renderTaskCard(task);
+                            const tDiv = document.createElement('div');
+                            tDiv.innerHTML = finalTaskCardHtml;
+                            const newCard = tDiv.firstElementChild;
+
+                            // 保持选中状态
+                            const oldCheckbox = existingCard.querySelector('.task-checkbox');
+                            const newCheckbox = newCard.querySelector('.task-checkbox');
+                            if (oldCheckbox && newCheckbox) {
+                                newCheckbox.checked = oldCheckbox.checked;
+                            }
+
+                            existingCard.replaceWith(newCard);
+                            updateCount++;
+                        } else {
+                            // 插入新卡片
+                            const finalTaskCardHtml = renderTaskCard(task);
+                            console.log('Inserting new task card with version:', task.version);
+                            container.insertAdjacentHTML('afterbegin', finalTaskCardHtml);
+
+                            const newCard = document.getElementById(`task-${task.id}`);
+                            newCard.style.opacity = '0';
+                            newCard.style.transform = 'translateY(-20px)';
+                            setTimeout(() => {
+                                newCard.style.transition = 'all 0.5s ease-out';
+                                newCard.style.opacity = '1';
+                                newCard.style.transform = 'translateY(0)';
+                            }, 50);
+                            newCount++;
+                        }
+                    });
+
+                    let msg = '';
+                    if (newCount > 0 && updateCount > 0) msg = `新增 ${newCount} 条，更新 ${updateCount} 条`;
+                    else if (newCount > 0) msg = `新增 ${newCount} 条`;
+                    else if (updateCount > 0) msg = `更新 ${updateCount} 条`;
+
+                    if (msg) showToast(msg, 'success');
+                    lastRefreshTime = new Date().toISOString();
+                    updateStats();
+                    updatePendingProgress();
+                    updateSelectedCount();
+                } else {
+                    showToast('暂无内容更新', 'info');
+                    lastRefreshTime = new Date().toISOString();
+                }
+            } catch (e) {
+                console.error("Refresh failed", e);
+                showToast('刷新失败: ' + e.message, 'error');
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove('fa-spin');
+            }
+        }
+
+        function renderTaskCard(task) {
+            // JS 版本的任务卡片渲染，需与 Jinja2 模板保持一致
+            const dateStr = new Date(task.created_at).toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
+            const jsonStr = task.generated_json ? JSON.stringify(task.generated_json, null, 2) : '无有效 JSON';
+
+            return `
+            <article class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden task-card"
+                id="task-${task.id}" data-quiz-no="${task.quiz_no}" data-version="${task.version}">
+                <div class="p-3 sm:p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center cursor-pointer min-w-0"
+                    onclick="toggleTaskDetails('${task.id}')">
+                    <div class="flex items-center min-w-0 mr-2">
+                        <input type="checkbox"
+                            class="task-checkbox w-4 h-4 text-black rounded border-gray-300 focus:ring-black mr-2 sm:mr-3 flex-shrink-0"
+                            value="${task.id}" onclick="event.stopPropagation(); updateSelectedCount()">
+                        <span class="px-1.5 py-0.5 bg-black text-white text-[10px] font-bold rounded mr-2 flex-shrink-0">#${task.quiz_no}</span>
+                        <span class="text-sm font-medium text-gray-900 truncate flex-1" title="${task.title}">${task.title}</span>
+                        ${task.retry_count > 0 || task.history_json && task.history_json.length > 0 ? `
+                        <span class="ml-2 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] rounded-full flex-shrink-0 whitespace-nowrap border border-amber-200" title="${task.history_json && task.history_json.length > 0 ? '有修改记录' : ''}">
+                            <i class="fas fa-history mr-0.5"></i>重试 ${task.retry_count || 0} 次
+                        </span>` : ''}
+                        ${task.status === 'failed' ? '<span class="ml-2 px-1.5 py-0.5 bg-red-100 text-red-700 text-[10px] rounded-full flex-shrink-0 whitespace-nowrap">失败</span>' : ''}
+                    </div>
+                    <div class="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+                        <span class="text-[10px] sm:text-xs text-gray-400 whitespace-nowrap"><i class="far fa-clock"></i> ${new Date(task.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+                        <i class="fas fa-chevron-down text-gray-400 transition-transform text-xs" id="icon-${task.id}"></i>
+                    </div>
+                </div>
+
+                <div class="collapse-content" id="content-${task.id}">
+                    <div class="p-6">
+                        <!-- Detailed Info Bar -->
+                        <div class="mb-4 flex flex-wrap items-center gap-4 text-xs text-gray-500 border-b border-gray-100 pb-4">
+                            <span title="创建时间"><i class="far fa-calendar-alt mr-1"></i> ${new Date(task.created_at).toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-')}</span>
+                            <span title="任务 ID" class="font-mono">ID: ${task.id}</span>
+                        </div>
+                        ${task.status === 'failed' ? `
+                        <div class="mb-4 p-4 bg-red-50 border border-red-200 rounded-md">
+                            <h4 class="text-red-800 font-semibold mb-2">生成异常</h4>
+                            <p class="text-red-600 text-sm whitespace-pre-wrap">${task.error_msg || ''}</p>
+                        </div>` : ''}
+
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div class="flex flex-col h-full">
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">最终 JSON 结果 (可直接编辑)</label>
+                                <textarea id="json-${task.id}"
+                                    class="w-full flex-grow rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black font-mono text-sm p-3 min-h-[400px] whitespace-pre"
+                                    spellcheck="false">${jsonStr}</textarea>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">生成所用 Prompt</label>
+                                <textarea id="prompt-${task.id}"
+                                    class="w-full rounded-md border-gray-200 bg-gray-50 text-sm p-3 text-gray-700 mb-4 h-48 resize-y focus:border-black focus:ring-black whitespace-pre-wrap"
+                                    spellcheck="false">${task.prompt || ''}</textarea>
+
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">解析预览</label>
+                                <div id="preview-${task.id}"
+                                    class="w-full bg-slate-50 border border-slate-200 rounded-md p-4 text-sm max-h-[500px] overflow-y-auto text-slate-700">
+                                    <button onclick="formatAndPreviewJSON('${task.id}')"
+                                        class="px-3 py-1 bg-white border border-gray-300 text-xs rounded shadow-sm mb-3 hover:bg-gray-50">格式化并预览配置</button>
+                                    <div id="preview-content-${task.id}" class="hidden"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between">
+                            <button onclick="reviewQuiz('${task.id}', 'reject')"
+                                class="px-4 py-2 bg-white border border-red-300 text-red-600 text-sm font-medium rounded-md hover:bg-red-50 transition-colors">
+                                <i class="fas fa-trash-alt mr-1"></i> 丢弃此任务
+                            </button>
+                            <div class="flex gap-3">
+                                <button onclick="reviewQuiz('${task.id}', 'regenerate')"
+                                    class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50 flex items-center gap-2">
+                                    <i class="fas fa-sync-alt"></i> 重新下发生成任务
+                                </button>
+                                <button onclick="reviewQuiz('${task.id}', 'approve')"
+                                    class="px-6 py-2 bg-black text-white text-sm font-medium rounded-md hover:bg-gray-800 transition-colors shadow-sm flex items-center gap-2">
+                                    <i class="fas fa-check"></i> 确认审核，并自动入库配图
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </article>
+            `;
+        }
+    </script>
+</body>
+
+</html>

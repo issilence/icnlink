@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能图片审核工作台</title>
+    <link href="/static/lib/fontawesome/css/all.min.css" rel="stylesheet">
+    <script src="/static/lib/tailwind.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#18181b', // mask-900 like
+                        secondary: '#71717a', // zinc-500
+                        danger: '#ef4444', // red-500
+                        success: '#22c55e', // green-500
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Base styles for a cleaner feel */
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        /* Smooth transitions */
+        .transition-all-300 {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Custom Scrollbar for textareas */
+        textarea::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        textarea::-webkit-scrollbar-track {
+            background: #f4f4f5;
+        }
+
+        textarea::-webkit-scrollbar-thumb {
+            background: #d4d4d8;
+            border-radius: 3px;
+        }
+
+        textarea::-webkit-scrollbar-thumb:hover {
+            background: #a1a1aa;
+        }
+
+        /* Slide down animation for reject form */
+        .reject-form {
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+            transition: all 0.3s ease-out;
+        }
+
+        .reject-form.active {
+            max-height: 800px;
+            opacity: 1;
+            margin-top: 1rem;
+        }
+
+        /* Toast 动画 */
+        .toast-enter {
+            animation: toastIn 0.3s ease-out;
+        }
+
+        .toast-exit {
+            animation: toastOut 0.3s ease-in forwards;
+        }
+
+        @keyframes toastIn {
+            from {
+                opacity: 0;
+                transform: translateX(60px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes toastOut {
+            from {
+                opacity: 1;
+                transform: translateX(0);
+            }
+
+            to {
+                opacity: 0;
+                transform: translateX(60px);
+            }
+        }
+
+        /* 确认弹窗遮罩 */
+        .modal-backdrop {
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(2px);
+        }
+
+        .modal-enter {
+            animation: modalIn 0.2s ease-out;
+        }
+
+        @keyframes modalIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 text-gray-900 min-h-screen">
+    <!-- Toast 容器 -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 确认弹窗 -->
+    <div id="confirm-modal" class="fixed inset-0 z-[90] hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-xl shadow-2xl max-w-md w-full mx-4 modal-enter">
+            <div class="p-6">
+                <div class="flex items-center gap-3 mb-4">
+                    <div id="modal-icon" class="w-10 h-10 rounded-full flex items-center justify-center"></div>
+                    <h3 id="modal-title" class="text-lg font-bold text-gray-900"></h3>
+                </div>
+                <p id="modal-message" class="text-gray-600 text-sm leading-relaxed"></p>
+            </div>
+            <div class="px-6 pb-6 flex justify-end gap-3">
+                <button onclick="closeConfirmModal()"
+                    class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors">
+                    取消
+                </button>
+                <button id="modal-confirm-btn" onclick=""
+                    class="px-4 py-2 text-white text-sm font-medium rounded-lg transition-colors">
+                    确认执行
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation -->
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <!-- Logo / Title -->
+                <div class="flex items-center gap-8">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-200">
+                            <i class="fas fa-layer-group"></i>
+                        </div>
+                        <h1 class="text-lg font-bold tracking-tight text-gray-900">
+                            iCandy <span class="text-blue-600">综合平台</span>
+                        </h1>
+                    </div>
+
+                    <div class="hidden md:flex items-center gap-1 bg-gray-100/50 p-1 rounded-xl">
+                        <a href="/" class="px-4 py-2 text-sm font-bold text-blue-600 bg-white shadow-sm rounded-lg transition-all">图片审核</a>
+                        <a href="/quiz_review" class="px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 rounded-lg transition-all">文本审核</a>
+                        <a href="/tts_console" class="px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-900 rounded-lg transition-all">TTS 控制台</a>
+                    </div>
+
+                    <!-- Health check display -->
+                    <div id="sd-api-status"
+                        class="hidden sm:flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider border-l border-gray-200 pl-6 h-6">
+                        <span class="w-1.5 h-1.5 rounded-full bg-gray-300 status-ping"></span>
+                        <span class="status-text text-gray-500">检测中...</span>
+                    </div>
+                </div>
+
+                <!-- Right Side Stats -->
+                <div class="flex items-center gap-2 sm:gap-4">
+                    <div
+                        class="px-3 py-1 bg-gray-100 rounded-full border border-gray-200 text-xs sm:text-sm font-medium text-gray-600 flex items-center gap-1 sm:gap-2">
+                        <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-blue-500"></span>
+                        <span class="hidden sm:inline">待审核:</span> <span id="pending-review-count">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- Stats Grid (Premium Styling) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            <!-- Card 1: Pending Image Generation -->
+            <div class="bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-amber-100 shadow-sm hover:shadow-md transition-shadow group flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-2 text-amber-400">
+                        <span class="text-[10px] font-bold uppercase tracking-widest">待生成配图题目</span>
+                        <div class="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                            <i class="fas fa-image text-xs"></i>
+                        </div>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <div class="text-3xl font-bold text-gray-900 tracking-tight" id="stat-no-image-count">...</div>
+                        <span class="text-xs text-gray-400 font-medium">个项目</span>
+                    </div>
+                </div>
+                <button onclick="fetchNoImageQuizzes()" class="mt-4 text-[10px] font-bold text-amber-600 hover:text-amber-700 uppercase tracking-wider flex items-center gap-1">
+                    获取最新列表 <i class="fas fa-chevron-right text-[8px]"></i>
+                </button>
+            </div>
+
+            <!-- Card 2: Pending Review -->
+            <div class="bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-shadow group">
+                <div class="flex items-center justify-between mb-2 text-indigo-400">
+                    <span class="text-[10px] font-bold uppercase tracking-widest">当前待审核</span>
+                    <div class="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center group-hover:bg-indigo-500 group-hover:text-white transition-colors">
+                        <i class="fas fa-check-double text-xs"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <div class="text-3xl font-bold text-gray-900 tracking-tight" id="stat-pending-review-count">{{ tasks|length }}</div>
+                    <span class="text-xs text-gray-400 font-medium">张图片</span>
+                </div>
+            </div>
+
+            <!-- Card 3: Generating Queue -->
+            <div class="bg-white/80 backdrop-blur-sm p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-shadow group relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2 text-blue-400">
+                    <span class="text-[10px] font-bold uppercase tracking-widest">生成队列中</span>
+                    <div class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition-colors">
+                        <i class="fas fa-magic text-xs"></i>
+                    </div>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <div class="text-3xl font-bold text-gray-900 tracking-tight" id="stat-processing-count">...</div>
+                    <span class="text-xs text-gray-400 font-medium">正在生成</span>
+                </div>
+                <div id="progress-list" class="mt-4 space-y-2 border-t border-blue-50/50 pt-3 max-h-24 overflow-y-auto scrollbar-hide"></div>
+            </div>
+        </div>
+
+        <!-- Header Section -->
+        <div class="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-gray-900 font-display">图片审核</h2>
+                <p class="text-gray-500 mt-1 text-sm">处理生成的图片任务。通过：入库；重绘：优化后重试。</p>
+            </div>
+            <div class="flex items-center justify-between sm:justify-end gap-4">
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="select-all" onclick="toggleSelectAll()"
+                        class="w-4 h-4 rounded border-gray-300 text-black focus:ring-black cursor-pointer">
+                    <label for="select-all"
+                        class="text-sm text-gray-700 font-medium cursor-pointer select-none">全选</label>
+                </div>
+                <button id="refreshNewBtn" onclick="refreshNewTasks()"
+                    class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2">
+                    <i class="fas fa-sync-alt" id="refresh-icon"></i> <span>刷新</span>
+                </button>
+            </div>
+        </div>
+
+        {% if tasks %}
+        <!-- Tasks Grid -->
+        <div id="pending-tasks"
+            class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+            {% for task in tasks %}
+            <article
+                class="bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-all-300 task-card group relative"
+                id="task-{{ task.id }}" data-quiz-no="{{ task.quiz_no }}" data-version="{{ task.version }}">
+
+                <!-- Selection Checkbox -->
+                <div class="absolute top-2 left-2 z-10">
+                    <input type="checkbox"
+                        class="task-checkbox w-5 h-5 rounded border-gray-300 text-black focus:ring-black transition-colors cursor-pointer"
+                        value="{{ task.id }}" onclick="event.stopPropagation(); updateBatchActions();">
+                </div>
+
+                <!-- Image Header -->
+                <div onclick="openModal('{{ task.id }}')"
+                    class="relative aspect-square bg-gray-100 overflow-hidden border-b border-gray-100 group-hover:bg-gray-200 transition-colors cursor-zoom-in">
+                    <!-- Image: object-contain to show full image in real aspect ratio -->
+                    <img id="img-{{ task.id }}" src="{{ task.image_path }}" alt="Task {{ task.id }}"
+                        loading="lazy" class="w-full h-full object-contain mix-blend-multiply">
+
+                    <!-- Overlay Badges (Corner) -->
+                    <div class="absolute bottom-2 right-2 flex flex-col gap-1 items-end pointer-events-none">
+                        <span
+                            class="px-1.5 py-0.5 bg-black/60 backdrop-blur-sm text-white text-[10px] font-medium rounded">
+                            {{ task.image_width }} × {{ task.image_height }}
+                        </span>
+                    </div>
+
+                    <!-- Lock Overlay -->
+                    <div id="lock-overlay-{{ task.id }}"
+                        class="absolute inset-0 bg-black/40 backdrop-blur-[2px] z-20 flex items-center justify-center {% if task.locked_by and task.locked_by != reviewer_id %}block{% else %}hidden{% endif %}">
+                        <div class="bg-white/90 px-3 py-2 rounded-lg shadow-xl flex items-center gap-2">
+                            <i class="fas fa-lock text-red-500"></i>
+                            <span class="text-xs font-bold text-gray-900">{{ task.locked_by }} 正在审核</span>
+                        </div>
+                    </div>
+
+                    <!-- ID Badge -->
+                    <div class="absolute top-2 right-2 pointer-events-none z-10">
+                        <span title="{{ task.quiz_no }}"
+                            class="px-1.5 py-0.5 bg-white/90 backdrop-blur-sm text-gray-900 text-[10px] font-bold rounded shadow-sm border border-gray-200">
+                            #{{ task.quiz_no|string|truncate(12, True, '') }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Content Body -->
+                <div class="p-3">
+                    <!-- Model Info -->
+                    <div class="mb-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Model</span>
+                            <div class="flex gap-1">
+                                {% if task.retry_count > 0 %}
+                                <span
+                                    class="px-1 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-bold rounded border border-amber-200">
+                                    <i class="fas fa-redo-alt"></i> {{ task.retry_count }}
+                                </span>
+                                {% endif %}
+                                <span class="text-[10px] text-gray-400">{{ task.updated_at.strftime('%Y-%m-%d')
+                                    }}</span>
+                            </div>
+                        </div>
+                        <div class="text-xs font-bold text-gray-900 truncate" title="{{ task.quiz_name or '未命名' }}">
+                            {{ task.quiz_name or '未命名' }}
+                        </div>
+                        <div class="text-[10px] text-gray-400 mt-0.5 truncate">
+                            {{ task.sd_model_name }}
+                        </div>
+                    </div>
+
+                    <!-- Prompt Preview -->
+                    <div class="mb-3">
+                        <p class="text-xs text-gray-500 line-clamp-2 leading-relaxed" title="{{ task.prompt }}">
+                            {{ task.prompt }}
+                        </p>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="flex flex-col gap-2" id="actions-{{ task.id }}">
+                        <button onclick="reviewTask('{{ task.id }}', 'approve')"
+                            class="w-full flex items-center justify-center gap-2 py-2 bg-gray-900 hover:bg-black text-white text-xs font-medium rounded-lg transition-colors shadow-sm">
+                            <i class="fas fa-check"></i>
+                            确认并通过
+                        </button>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="toggleRejectForm('{{ task.id }}')"
+                                class="flex items-center justify-center gap-2 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium rounded-lg transition-colors">
+                                <i class="fas fa-sync-alt"></i>
+                                重绘
+                            </button>
+                            <button onclick="reviewTask('{{ task.id }}', 'reject')"
+                                class="flex items-center justify-center gap-2 py-2 bg-white border border-red-100 hover:bg-red-50 text-red-600 text-xs font-medium rounded-lg transition-colors">
+                                <i class="fas fa-trash-alt"></i>
+                                丢弃
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Reject Form (Inline for Regenerate) -->
+                    <div id="reject-form-{{ task.id }}"
+                        class="reject-form bg-gray-50 rounded-lg border border-gray-200 -mx-2 mt-4 px-4 py-4">
+                        <div class="space-y-4">
+                            <!-- Prompt Edit -->
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">优化提示词 (Prompt)</label>
+                                <textarea id="prompt-{{ task.id }}" rows="4"
+                                    class="w-full text-sm rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2.5">{{ task.prompt }}</textarea>
+                            </div>
+
+                            <!-- Negative Prompt Edit -->
+                            {% if task.negative_prompt %}
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">优化负面提示词 (Negative)</label>
+                                <textarea id="negative-prompt-{{ task.id }}" rows="3"
+                                    class="w-full text-sm rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2.5">{{ task.negative_prompt }}</textarea>
+                            </div>
+                            {% endif %}
+
+                            <!-- Params -->
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1">宽度</label>
+                                    <input type="number" id="width-{{ task.id }}" value="{{ task.image_width }}"
+                                        class="w-full rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1">高度</label>
+                                    <input type="number" id="height-{{ task.id }}" value="{{ task.image_height }}"
+                                        class="w-full rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2">
+                                </div>
+                            </div>
+
+                            <!-- Hidden Model input for JS to grab -->
+                            <textarea id="sd-model-name-{{ task.id }}"
+                                class="hidden">{{ task.sd_model_name }}</textarea>
+
+                            <!-- Actions -->
+                            <div class="flex items-center gap-2 pt-2">
+                                <button onclick="reviewTask('{{ task.id }}', 'regenerate')"
+                                    class="flex-1 bg-black hover:bg-gray-800 text-white text-xs font-medium py-2 px-4 rounded-md shadow-sm transition-colors">
+                                    确认重绘
+                                </button>
+                                <button onclick="toggleRejectForm('{{ task.id }}')"
+                                    class="px-3 py-2 bg-white border border-gray-300 text-gray-700 text-xs font-medium rounded-md hover:bg-gray-50">
+                                    取消
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+
+        {% else %}
+        <!-- Empty State -->
+        <div class="flex flex-col items-center justify-center py-24 text-center">
+            <div class="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mb-6">
+                <i class="fas fa-check text-3xl text-gray-400"></i>
+            </div>
+            <h3 class="text-xl font-semibold text-gray-900 mb-2">全部完成</h3>
+            <p class="text-gray-500 max-w-sm">当前没有待审核的任务。休息一下，或者去生成更多内容吧！</p>
+            <button onclick="location.reload()"
+                class="mt-8 px-6 py-2 bg-black text-white text-sm font-medium rounded-full hover:bg-gray-800 transition-colors">
+                刷新列表
+            </button>
+        </div>
+        {% endif %}
+
+    </main>
+
+    <!-- Batch Action Floating Bar -->
+    <div id="batch-bar"
+        class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] transform translate-y-full transition-transform duration-300 z-40">
+        <div
+            class="max-w-7xl mx-auto px-4 py-3 sm:py-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center justify-between w-full sm:w-auto gap-4">
+                <span class="text-sm font-medium text-gray-900">已选择 <span id="selected-count" class="font-bold">0</span>
+                    项</span>
+                <button onclick="clearSelection()"
+                    class="text-xs sm:text-sm text-gray-500 hover:text-gray-900 underline">取消选择</button>
+            </div>
+            <div class="flex items-center justify-center w-full sm:w-auto gap-2 sm:gap-3">
+                <button onclick="batchReview('reject')"
+                    class="flex-1 sm:flex-none px-3 sm:px-4 py-2 bg-white border border-gray-300 text-gray-700 text-xs sm:text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors">
+                    拒绝
+                </button>
+                <button onclick="batchReview('regenerate')"
+                    class="flex-1 sm:flex-none px-3 sm:px-4 py-2 bg-white border border-amber-200 text-amber-700 text-xs sm:text-sm font-medium rounded-lg hover:bg-amber-50 transition-colors">
+                    重绘
+                </button>
+                <button onclick="batchReview('approve')"
+                    class="flex-1 sm:flex-none px-6 py-2 bg-black text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors shadow-sm">
+                    通过
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quiz List Modal (Quizzes without images) -->
+    <div id="quiz-list-modal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="closeQuizListModal()"></div>
+        <div class="relative w-full max-w-2xl mx-auto mt-20 bg-white rounded-xl shadow-2xl flex flex-col max-h-[70vh]">
+            <div class="p-4 border-b border-gray-100 flex justify-between items-center">
+                <h3 class="text-lg font-bold text-gray-900">待配图题目列表</h3>
+                <button onclick="closeQuizListModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4">
+                <div id="quiz-list-loading" class="flex items-center justify-center py-10 hidden">
+                    <i class="fas fa-circle-notch fa-spin text-2xl text-gray-300"></i>
+                </div>
+                <div id="quiz-list-empty" class="text-center py-10 hidden">
+                    <p class="text-gray-500">所有题目均已配图！</p>
+                </div>
+                <div id="quiz-list-content" class="grid grid-cols-1 gap-2">
+                    <!-- Quizzes injected here -->
+                </div>
+
+            </div>
+            <div class="bg-gray-50 p-4 border-t border-gray-100 flex justify-between items-center rounded-b-xl">
+                <div class="flex items-center gap-6">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" id="modal-select-all" onclick="toggleSelectAllModalQuizzes()"
+                            class="w-4 h-4 rounded border-gray-300 text-black focus:ring-black cursor-pointer">
+                        <label for="modal-select-all"
+                            class="text-sm font-medium text-gray-700 cursor-pointer select-none">全选</label>
+                    </div>
+                    <span id="quiz-selection-count" class="text-sm text-gray-500">已选择 0 项</span>
+                </div>
+                <button onclick="startGenerationForSelected()" id="generate-btn" disabled
+                    class="px-6 py-2 bg-black text-white text-sm font-medium rounded-lg hover:bg-gray-800 disabled:opacity-40 transition-colors shadow-sm">
+                    开始为选中题目生成图片
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Detail Modal -->
+    <div id="image-modal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+        <!-- Backdrop -->
+        <div class="absolute inset-0 bg-black/90 backdrop-blur-sm transition-opacity" onclick="closeModal()"></div>
+
+        <!-- Content Container -->
+        <div class="relative w-full h-full flex flex-col justify-between pointer-events-none">
+
+            <!-- Top Bar -->
+            <div class="w-full p-4 flex justify-between items-center pointer-events-auto z-10">
+                <div
+                    class="text-white/80 text-sm font-medium bg-black/40 px-3 py-1 rounded-full backdrop-blur-md border border-white/10">
+                    Task #<span id="modal-task-id"></span>
+                </div>
+                <button onclick="closeModal()"
+                    class="text-white/70 hover:text-white transition-colors p-2 rounded-full hover:bg-white/10">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+
+            <!-- Main Image Area -->
+            <div
+                class="flex-1 flex items-center justify-center relative w-full h-full min-h-0 px-12 pointer-events-auto">
+                <!-- Navigation Buttons -->
+                <button onclick="navigateModal(-1)"
+                    class="absolute left-4 p-4 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-all focus:outline-none group">
+                    <i class="fas fa-chevron-left text-3xl group-hover:-translate-x-1 transition-transform"></i>
+                </button>
+
+                <img id="modal-image" src="" alt="Detail View"
+                    class="max-w-full max-h-full object-contain shadow-2xl rounded-sm transition-all duration-300">
+
+                <button onclick="navigateModal(1)"
+                    class="absolute right-4 p-4 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-all focus:outline-none group">
+                    <i class="fas fa-chevron-right text-3xl group-hover:translate-x-1 transition-transform"></i>
+                </button>
+            </div>
+
+            <!-- Bottom Action Bar -->
+            <div
+                class="w-full p-6 pb-8 bg-gradient-to-t from-black/80 to-transparent pointer-events-auto flex flex-col items-center gap-4">
+
+                <!-- Info snippet (optional, maybe prompt summary?) -->
+                <div class="text-white/60 text-xs px-4 text-center max-w-2xl line-clamp-2" id="modal-prompt-display">
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <button onclick="modalReview('reject')"
+                        class="px-6 py-2.5 bg-white/10 hover:bg-red-500/20 text-white border border-white/20 hover:border-red-500/50 rounded-full backdrop-blur-md transition-all flex items-center gap-2 group">
+                        <i class="fas fa-trash-alt text-red-400 group-hover:text-red-200"></i>
+                        <span>丢弃</span>
+                    </button>
+                    <button onclick="modalReview('regenerate_immediate')"
+                        class="px-6 py-2.5 bg-white/10 hover:bg-amber-500/20 text-white border border-white/20 hover:border-amber-500/50 rounded-full backdrop-blur-md transition-all flex items-center gap-2 group">
+                        <i class="fas fa-bolt text-amber-400 group-hover:text-amber-200"></i>
+                        <span>立即重绘</span>
+                    </button>
+                    <button onclick="modalReview('approve')"
+                        class="px-8 py-2.5 bg-white text-black font-semibold rounded-full hover:bg-gray-200 transition-all shadow-lg hover:shadow-xl flex items-center gap-2 transform hover:scale-105 active:scale-95">
+                        <i class="fas fa-check"></i>
+                        <span>通过 & 下一张</span>
+                    </button>
+                </div>
+                <div class="text-white/30 text-[10px]">
+                    Tip: 使用 ← → 切换，Space 通过，Esc 关闭
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化刷新时间
+        let lastRefreshTime = new Date().toISOString();
+
+        // ===== 锁定机制 =====
+        const reviewerId = (function () {
+            let id = localStorage.getItem('reviewer_id');
+            if (!id) {
+                id = 'User_' + Math.random().toString(36).substr(2, 9);
+                localStorage.setItem('reviewer_id', id);
+            }
+            return id;
+        })();
+
+        // 锁机制移除，改为乐观锁
+        let activeLocks = new Set();
+
+        // ===== Toast 组件 =====
+
+        // 之前误保留的冗余代码已清理
+
+        // ===== Toast 组件 =====
+        function showToast(message, type = 'success', duration = 3000) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icons = {
+                success: 'fas fa-check-circle text-green-500',
+                error: 'fas fa-times-circle text-red-500',
+                warning: 'fas fa-exclamation-triangle text-amber-500',
+                info: 'fas fa-info-circle text-blue-500',
+            };
+            const bgColors = {
+                success: 'border-green-200 bg-green-50',
+                error: 'border-red-200 bg-red-50',
+                warning: 'border-amber-200 bg-amber-50',
+                info: 'border-blue-200 bg-blue-50',
+            };
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg text-sm toast-enter ${bgColors[type] || bgColors.info}`;
+            toast.innerHTML = `<i class="${icons[type] || icons.info}"></i><span class="text-gray-800">${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.remove('toast-enter');
+                toast.classList.add('toast-exit');
+                toast.addEventListener('animationend', () => toast.remove());
+            }, duration);
+        }
+
+        // ===== 确认弹窗 =====
+        let pendingConfirmAction = null;
+        function showConfirmModal(title, message, confirmText, type, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            const iconEl = document.getElementById('modal-icon');
+            const titleEl = document.getElementById('modal-title');
+            const msgEl = document.getElementById('modal-message');
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+            titleEl.textContent = title;
+            msgEl.textContent = message;
+            confirmBtn.textContent = confirmText;
+            if (type === 'danger') {
+                iconEl.className = 'w-10 h-10 rounded-full flex items-center justify-center bg-red-100';
+                iconEl.innerHTML = '<i class="fas fa-exclamation-triangle text-red-600"></i>';
+                confirmBtn.className = 'px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition-colors';
+            } else {
+                iconEl.className = 'w-10 h-10 rounded-full flex items-center justify-center bg-gray-100';
+                iconEl.innerHTML = '<i class="fas fa-question-circle text-gray-600"></i>';
+                confirmBtn.className = 'px-4 py-2 bg-black text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors';
+            }
+            pendingConfirmAction = onConfirm;
+            confirmBtn.onclick = () => {
+                const action = pendingConfirmAction;
+                closeConfirmModal();
+                if (action) action();
+            };
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingConfirmAction = null;
+        }
+
+        // ===== 统计信息与健康检查 =====
+        async function updateStats() {
+            try {
+                const res = await fetch('/api/image/stats');
+                const data = await res.json();
+
+                document.getElementById('stat-no-image-count').innerText = data.no_image_count;
+                document.getElementById('stat-pending-review-count').innerText = data.pending_review_count;
+                document.getElementById('stat-processing-count').innerText = data.processing_count;
+                document.getElementById('pending-review-count').innerText = data.pending_review_count;
+
+                const sdStatus = document.getElementById('sd-api-status');
+                const ping = sdStatus.querySelector('.status-ping');
+                const text = sdStatus.querySelector('.status-text');
+
+                if (data.is_comfyui_available) {
+                    ping.className = 'w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)] animate-pulse';
+                    text.innerText = 'Comfy 在线';
+                    text.className = 'status-text text-green-600';
+                } else {
+                    ping.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+                    text.innerText = 'Comfy 离线';
+                    text.className = 'status-text text-red-600';
+                }
+            } catch (e) {
+                console.error("Failed to update stats", e);
+            }
+        }
+
+        // 定时轮询统计信息
+        setInterval(updateStats, 10000);
+        document.addEventListener('DOMContentLoaded', () => {
+            updateStats();
+            updatePendingProgress();
+        });
+
+        // ===== 生成进度轮询 =====
+        async function updatePendingProgress() {
+            try {
+                const res = await fetch('/api/image/tasks/progress?status=pending');
+                if (!res.ok) return;
+                const tasks = await res.json();
+                const list = document.getElementById('progress-list');
+                if (!list) return;
+                if (tasks.length === 0) {
+                    list.innerHTML = '';
+                    return;
+                }
+                
+                // 优先展示正在执行的任务（有进度消息且不是等待中）
+                tasks.sort((a, b) => {
+                    const aExec = (a.progress_msg && a.progress_msg !== '等待中...') ? 1 : 0;
+                    const bExec = (b.progress_msg && b.progress_msg !== '等待中...') ? 1 : 0;
+                    if (aExec !== bExec) return bExec - aExec;
+                    // 同类状态按更新时间降序
+                    return new Date(b.updated_at) - new Date(a.updated_at);
+                });
+
+                list.innerHTML = tasks.slice(0, 5).map(t => `
+                    <div class="flex items-center gap-1.5 text-[10px] text-gray-500 truncate">
+                        <i class="fas fa-circle-notch fa-spin text-blue-400 flex-shrink-0"></i>
+                        <span class="truncate" title="${t.quiz_name || t.quiz_no}">
+                            ${(t.quiz_name || t.quiz_no || '').substring(0, 10)}
+                        </span>
+                        <span class="text-gray-400 truncate flex-1" title="${t.progress_msg || ''}">
+                            ${t.progress_msg || '等待中...'}
+                        </span>
+                    </div>
+                `).join('');
+                if (tasks.length > 5) {
+                    list.innerHTML += `<div class="text-[10px] text-gray-400">和另外 ${tasks.length - 5} 个任务...</div>`;
+                }
+            } catch (e) {
+                // 静默失败
+            }
+        }
+        setInterval(updatePendingProgress, 8000);
+
+        // ===== 题目列表弹窗 (待配图) =====
+        let selectedQuizzes = new Set();
+        function fetchNoImageQuizzes() {
+            const modal = document.getElementById('quiz-list-modal');
+            const content = document.getElementById('quiz-list-content');
+            const loading = document.getElementById('quiz-list-loading');
+            const empty = document.getElementById('quiz-list-empty');
+
+            modal.classList.remove('hidden');
+            content.innerHTML = '';
+            loading.classList.remove('hidden');
+            empty.classList.add('hidden');
+            selectedQuizzes.clear();
+            const modalSelectAll = document.getElementById('modal-select-all');
+            if (modalSelectAll) modalSelectAll.checked = false;
+            updateQuizSelectionUI();
+
+            fetch('/api/image/pending-quizzes')
+                .then(res => res.json())
+                .then(data => {
+                    loading.classList.add('hidden');
+                    if (data.length === 0) {
+                        empty.classList.remove('hidden');
+                    } else {
+                        data.forEach(quiz => {
+                            const isIdle = quiz.status === 'idle';
+                            const statusLabels = {
+                                'pending': '<span class="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold rounded border border-blue-200 ml-2">生成中</span>',
+                                'generated': '<span class="px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-bold rounded border border-amber-200 ml-2">待审核</span>',
+                                'idle': ''
+                            };
+
+                            const div = document.createElement('div');
+                            div.className = `flex items-center justify-between p-3 rounded-lg border border-gray-100 transition-colors group quiz-item-row ${isIdle ? 'hover:bg-gray-50 cursor-pointer' : 'bg-gray-50 opacity-80 cursor-not-allowed'}`;
+                            div.setAttribute('data-quiz-no', quiz.quiz_no);
+                            div.setAttribute('data-status', quiz.status || 'idle');
+
+                            if (isIdle) {
+                                div.onclick = () => toggleQuizSelection(quiz.quiz_no, div);
+                            }
+
+                            div.innerHTML = `
+                                <div class="flex items-center gap-3">
+                                    <div class="w-4 h-4 rounded border ${isIdle ? 'border-gray-300' : 'border-gray-200 bg-gray-100'} flex items-center justify-center transition-colors checkbox-mock">
+                                        <i class="fas fa-check text-[10px] ${isIdle ? 'text-white' : 'text-gray-300'} hidden"></i>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <span class="text-xs font-bold text-gray-400">#${quiz.quiz_no}</span>
+                                        ${statusLabels[quiz.status || 'idle']}
+                                    </div>
+                                    <span class="text-sm font-medium ${isIdle ? 'text-gray-700' : 'text-gray-500'}">${quiz.quiz_name}</span>
+                                </div>
+                                <div ${isIdle ? `onclick="event.stopPropagation(); startGenerationForSingleQuiz('${quiz.quiz_no}')" class="p-2 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"` : `class="p-2 rounded-full cursor-not-allowed"`} >
+                                    <i class="fas fa-magic ${isIdle ? 'text-gray-300 group-hover:text-black' : 'text-gray-200'} transition-colors"></i>
+                                </div>
+                            `;
+                            content.appendChild(div);
+                        });
+                    }
+                });
+        }
+
+        function toggleQuizSelection(quizNo, el) {
+            const checkbox = el.querySelector('.checkbox-mock');
+            const check = checkbox.querySelector('i');
+            if (selectedQuizzes.has(quizNo)) {
+                selectedQuizzes.delete(quizNo);
+                checkbox.className = 'w-4 h-4 rounded border border-gray-300 flex items-center justify-center transition-colors checkbox-mock';
+                check.classList.add('hidden');
+            } else {
+                selectedQuizzes.add(quizNo);
+                checkbox.className = 'w-4 h-4 rounded border border-black bg-black flex items-center justify-center transition-colors checkbox-mock';
+                check.classList.remove('hidden');
+            }
+            updateQuizSelectionUI();
+        }
+
+        function updateQuizSelectionUI() {
+            document.getElementById('quiz-selection-count').innerText = `已选择 ${selectedQuizzes.size} 项`;
+            document.getElementById('generate-btn').disabled = selectedQuizzes.size === 0;
+        }
+
+        function closeQuizListModal() {
+            document.getElementById('quiz-list-modal').classList.add('hidden');
+        }
+
+        let isRequesting = false;
+
+        async function startGenerationForSingleQuiz(quizNo) {
+            if (isRequesting) return;
+            isRequesting = true;
+
+            const row = document.querySelector(`.quiz-item-row[data-quiz-no="${quizNo}"]`);
+            const quizName = row ? row.querySelector('span.text-sm').textContent : '';
+
+            showToast(`正在提交题目 #${quizNo} 的生成任务...`, 'info');
+            const payload = {
+                image_prompt: [{ prompt: "", quiz_no: quizNo, quiz_name: quizName }], // 发送空 prompt 触发后端异步生成
+                image_width: 512,
+                image_height: 512
+            };
+            try {
+                const res = await fetch('/api/image/tasks/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    showToast(`题目 #${quizNo} 任务提交成功`, 'success');
+                    updateStats();
+                } else {
+                    const err = await res.json();
+                    showToast('提交失败: ' + (err.error || '未知错误'), 'error');
+                }
+            } catch (e) {
+                showToast('请求失败', 'error');
+            } finally {
+                isRequesting = false;
+            }
+        }
+
+        function toggleSelectAllModalQuizzes() {
+            const selectAll = document.getElementById('modal-select-all');
+            const content = document.getElementById('quiz-list-content');
+            const quizRows = content.querySelectorAll('.quiz-item-row');
+
+            if (quizRows.length > 0) {
+                quizRows.forEach(div => {
+                    const status = div.getAttribute('data-status') || 'idle';
+                    if (status !== 'idle') return; // 跳过不可选状态
+
+                    const quizNo = div.getAttribute('data-quiz-no');
+                    const isSelected = selectedQuizzes.has(quizNo);
+
+                    if (selectAll.checked && !isSelected) {
+                        toggleQuizSelection(quizNo, div);
+                    } else if (!selectAll.checked && isSelected) {
+                        toggleQuizSelection(quizNo, div);
+                    }
+                });
+            } else {
+                console.warn('No quiz rows found in modal');
+            }
+        }
+
+        async function startGenerationForSelected() {
+            if (isRequesting) return;
+            if (selectedQuizzes.size === 0) return;
+            isRequesting = true;
+            const btn = document.getElementById('generate-btn');
+            const originalText = btn.innerText;
+            btn.disabled = true;
+            btn.innerText = '正在获取提示词...';
+
+            const payload = {
+                image_prompt: [],
+                image_width: 512,
+                image_height: 512
+            };
+
+            try {
+                // 不再在前端循环获取提示词，直接发送空 prompt 列表触发后端异步链式任务
+                for (const quizNo of selectedQuizzes) {
+                    const row = document.querySelector(`.quiz-item-row[data-quiz-no="${quizNo}"]`);
+                    const quizName = row ? row.querySelector('span.text-sm').textContent : '';
+                    payload.image_prompt.push({
+                        prompt: "",
+                        quiz_no: quizNo,
+                        quiz_name: quizName
+                    });
+                }
+
+                if (payload.image_prompt.length === 0) {
+                    showToast('选中题目未配置提示词', 'error');
+                    return;
+                }
+
+                btn.innerText = '正在提交任务...';
+                const postRes = await fetch('/api/image/tasks/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (postRes.ok) {
+                    showToast(`已成功提交 ${payload.image_prompt.length} 个任务，系统将异步生成提示词并做图`, 'success');
+                    closeQuizListModal();
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    const error = await postRes.json();
+                    showToast('生成请求失败: ' + (error.error || '未知错误'), 'error');
+                }
+            } catch (e) {
+                console.error(e);
+                showToast('任务提交过程中发生错误', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerText = originalText;
+                isRequesting = false;
+            }
+        }
+
+        function showGenerateModal() {
+            fetchNoImageQuizzes();
+        }
+
+        // ===== 审核逻辑 =====
+        let selectedTasks = new Set();
+        const batchBtn = document.getElementById('batch-approve-btn');
+
+        function updateBatchActions() {
+            selectedTasks.clear();
+            const checkboxes = document.querySelectorAll('.task-checkbox:checked');
+            checkboxes.forEach(cb => selectedTasks.add(cb.value));
+
+            const batchBar = document.getElementById('batch-bar');
+            const selectedCountDisplay = document.getElementById('selected-count');
+
+            if (selectedTasks.size > 0) {
+                selectedCountDisplay.innerText = selectedTasks.size;
+                batchBar.classList.remove('translate-y-full');
+            } else {
+                batchBar.classList.add('translate-y-full');
+            }
+
+            const selectAll = document.getElementById('select-all');
+            const allCheckboxes = document.querySelectorAll('.task-checkbox');
+            if (selectAll && allCheckboxes.length > 0) {
+                selectAll.checked = selectedTasks.size === allCheckboxes.length;
+                selectAll.indeterminate = selectedTasks.size > 0 && selectedTasks.size < allCheckboxes.length;
+            }
+        }
+
+        function clearSelection() {
+            const checkboxes = document.querySelectorAll('.task-checkbox');
+            checkboxes.forEach(cb => cb.checked = false);
+            updateBatchActions();
+        }
+
+        function toggleSelectAll() {
+            const selectAll = document.getElementById('select-all');
+            const checkboxes = document.querySelectorAll('.task-checkbox');
+            checkboxes.forEach(cb => cb.checked = selectAll.checked);
+            updateBatchActions();
+        }
+
+        async function batchReview(action) {
+            if (selectedTasks.size === 0) return;
+            const actionText = { 'approve': '通过', 'reject': '丢弃', 'regenerate': '重绘' }[action];
+            showConfirmModal(
+                `批量操作`,
+                `确定要对选中的 ${selectedTasks.size} 个任务执行 ${actionText} 操作吗？`,
+                '确认',
+                action === 'approve' ? 'normal' : 'danger',
+                async () => {
+                    if (isRequesting) return;
+
+                    const tasksToSubmit = [];
+                    selectedTasks.forEach(id => {
+                        const card = document.getElementById(`task-${id}`);
+                        const version = card ? card.getAttribute('data-version') : null;
+                        tasksToSubmit.push({
+                            task_id: id,
+                            version: version ? parseInt(version) : null
+                        });
+                    });
+
+                    isRequesting = true;
+                    try {
+                        showToast(`正在批量${actionText}...`, 'info', 10000);
+                        const res = await fetch('/api/image/tasks/batch-review', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                action: action,
+                                tasks: tasksToSubmit,
+                                reviewer_id: reviewerId
+                            })
+                        });
+                        const data = await res.json();
+                        if (data.success) {
+                            showToast(`批量操作成功 (完成: ${data.success_count}, 失败: ${data.fail_count})`, 'success');
+                            setTimeout(() => location.reload(), 1000);
+                        } else {
+                            showToast('批量操作失败: ' + (data.error || '未知错误'), 'error');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        showToast('网络请求失败', 'error');
+                    } finally {
+                        isRequesting = false;
+                    }
+                }
+            );
+        }
+
+        async function reviewTask(taskId, action) {
+            if (action === 'reject') {
+                showConfirmModal('丢弃确认', '确定要丢弃该图片任务吗？此操作不可撤销。', '确认丢弃', 'danger', () => doReview(taskId, action));
+            } else if (action === 'regenerate') {
+                doReview(taskId, action);
+            } else {
+                doReview(taskId, action);
+            }
+        }
+
+        async function doReview(taskId, action) {
+            if (isRequesting) return;
+            isRequesting = true;
+
+            const card = document.getElementById(`task-${taskId}`);
+            const version = card ? card.getAttribute('data-version') : null;
+            const prompt = document.getElementById(`prompt-${taskId}`)?.value || "";
+            const negPrompt = document.getElementById(`negative-prompt-${taskId}`)?.value || "";
+            const width = document.getElementById(`width-${taskId}`)?.value;
+            const height = document.getElementById(`height-${taskId}`)?.value;
+            const model = document.getElementById(`sd-model-name-${taskId}`)?.innerText || "";
+
+            try {
+                const res = await fetch(`/api/image/tasks/${taskId}/review`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: action,
+                        prompt: prompt,
+                        negative_prompt: negPrompt,
+                        image_width: width,
+                        image_height: height,
+                        sd_model_name: model,
+                        reviewer_id: reviewerId,
+                        version: version ? parseInt(version) : null
+                    })
+                });
+
+                if (res.status === 409) {
+                    showToast('操作失败：该任务已被他人修改，请刷新页面后重试', 'error', 5000);
+                    return;
+                }
+
+                const data = await res.json();
+                if (data.success) {
+                    if (card) {
+                        const quizNo = card.getAttribute('data-quiz-no');
+                        const allCards = document.querySelectorAll(`article[data-quiz-no="${quizNo}"]`);
+                        allCards.forEach(c => {
+                            c.style.opacity = '0';
+                            c.style.transform = 'scale(0.9)';
+                            setTimeout(() => c.remove(), 300);
+                        });
+                    }
+                    if (action === 'regenerate' || action === 'regenerate_immediate') {
+                        showToast('重绘任务已提交', 'success');
+                    } else if (action === 'approve') {
+                        showToast('任务已通过', 'success');
+                    } else if (action === 'reject') {
+                        showToast('任务已丢弃', 'success');
+                    }
+                } else {
+                    showToast('操作失败: ' + (data.error || '未知错误'), 'error');
+                }
+            } catch (e) {
+                console.error(e);
+                showToast('网络请求失败', 'error');
+            } finally {
+                isRequesting = false;
+            }
+        }
+
+        function toggleRejectForm(taskId) {
+            const form = document.getElementById(`reject-form-${taskId}`);
+            form.classList.toggle('active');
+        }
+
+        // ===== Modal 查看逻辑 (保持原有查看功能) =====
+        let allTaskIds = [];
+        let curModalTaskId = null;
+        const modal = document.getElementById('image-modal');
+        const modalImg = document.getElementById('modal-image');
+        const modalTaskIdDisplay = document.getElementById('modal-task-id');
+        const modalPromptDisplay = document.getElementById('modal-prompt-display');
+
+        function initTaskOrder() {
+            const articles = document.querySelectorAll('article[id^="task-"]');
+            allTaskIds = Array.from(articles).map(el => el.id.replace('task-', ''));
+        }
+
+        function openModal(taskId) {
+            initTaskOrder();
+            curModalTaskId = taskId;
+            const imgEl = document.getElementById(`img-${taskId}`);
+            const promptEl = document.querySelector(`#task-${taskId} p[title]`);
+            modalImg.src = imgEl.src;
+            modalTaskIdDisplay.innerText = taskId;
+            modalPromptDisplay.innerText = promptEl ? promptEl.getAttribute('title') : '';
+            modal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeModal() {
+            modal.classList.add('hidden');
+            document.body.style.overflow = '';
+            curModalTaskId = null;
+        }
+
+        function navigateModal(direction) {
+            if (!curModalTaskId) return;
+            const idx = allTaskIds.indexOf(curModalTaskId);
+            let nextIdx = (idx + direction + allTaskIds.length) % allTaskIds.length;
+            openModal(allTaskIds[nextIdx]);
+        }
+
+        async function modalReview(action) {
+            if (!curModalTaskId) return;
+            const taskId = curModalTaskId;
+            await doReview(taskId, action);
+            navigateModal(1);
+            if (allTaskIds.length === 1) closeModal();
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (modal.classList.contains('hidden')) return;
+            if (e.key === 'Escape') closeModal();
+            if (e.key === 'ArrowLeft') navigateModal(-1);
+            if (e.key === 'ArrowRight') navigateModal(1);
+            if (e.code === 'Space') {
+                e.preventDefault();
+                modalReview('approve');
+            }
+        });
+
+        // ===== 增量刷新逻辑 =====
+        async function refreshNewTasks() {
+            const btn = document.getElementById('refreshNewBtn');
+            const icon = document.getElementById('refresh-icon');
+            if (btn.disabled) return;
+
+            btn.disabled = true;
+            icon.classList.add('fa-spin');
+
+            try {
+                const res = await fetch(`/api/image/new-tasks?since=${lastRefreshTime}`);
+                const tasks = await res.json();
+
+                if (tasks.length > 0) {
+                    const container = document.getElementById('pending-tasks');
+                    if (!container) {
+                        location.reload();
+                        return;
+                    }
+
+                    let updateCount = 0;
+                    let newCount = 0;
+
+                    tasks.forEach(task => {
+                        const existingCard = document.getElementById(`task-${task.id}`);
+                        if (existingCard) {
+                            // 更新已存在的卡片
+                            const newCardHtml = renderImageTaskCard(task);
+                            const tempDiv = document.createElement('div');
+                            tempDiv.innerHTML = newCardHtml;
+                            const newCard = tempDiv.firstElementChild;
+                            
+                            // 保持选中状态
+                            const oldCheckbox = existingCard.querySelector('.task-checkbox');
+                            const newCheckbox = newCard.querySelector('.task-checkbox');
+                            if (oldCheckbox && newCheckbox) {
+                                newCheckbox.checked = oldCheckbox.checked;
+                            }
+                            
+                            existingCard.replaceWith(newCard);
+                            updateCount++;
+                        } else {
+                            // 插入新卡片
+                            const taskHtml = renderImageTaskCard(task);
+                            container.insertAdjacentHTML('afterbegin', taskHtml);
+
+                            const newCard = document.getElementById(`task-${task.id}`);
+                            newCard.style.opacity = '0';
+                            newCard.style.transform = 'scale(0.9)';
+                            setTimeout(() => {
+                                newCard.style.transition = 'all 0.5s ease-out';
+                                newCard.style.opacity = '1';
+                                newCard.style.transform = 'scale(1)';
+                            }, 50);
+                            newCount++;
+                        }
+                    });
+
+                    let msg = '';
+                    if (newCount > 0 && updateCount > 0) msg = `新增 ${newCount} 条，更新 ${updateCount} 条`;
+                    else if (newCount > 0) msg = `新增 ${newCount} 条`;
+                    else if (updateCount > 0) msg = `更新 ${updateCount} 条`;
+
+                    if (msg) showToast(msg, 'success');
+                    lastRefreshTime = new Date().toISOString();
+                    updateStats();
+                    updateBatchActions();
+                } else {
+                    showToast('暂无内容更新', 'info');
+                    lastRefreshTime = new Date().toISOString();
+                }
+            } catch (e) {
+                console.error("Refresh failed", e);
+                showToast('刷新失败: ' + e.message, 'error');
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove('fa-spin');
+            }
+        }
+
+        function renderImageTaskCard(task) {
+            const retryBadge = task.retry_count > 0 ? `
+                <span class="px-1 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-bold rounded border border-amber-200">
+                    <i class="fas fa-redo-alt"></i> ${task.retry_count}
+                </span>` : '';
+
+            const dateStr = new Date(task.updated_at).toLocaleDateString('zh-CN');
+
+            return `
+            <article class="bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-all-300 task-card group relative"
+                id="task-${task.id}" data-quiz-no="${task.quiz_no}" data-version="${task.version}">
+
+                <div class="absolute top-2 left-2 z-10">
+                    <input type="checkbox"
+                        class="task-checkbox w-5 h-5 rounded border-gray-300 text-black focus:ring-black transition-colors cursor-pointer"
+                        value="${task.id}" onclick="event.stopPropagation(); updateBatchActions();">
+                </div>
+
+                <div onclick="openModal('${task.id}')"
+                    class="relative aspect-square bg-gray-100 overflow-hidden border-b border-gray-100 group-hover:bg-gray-200 transition-colors cursor-zoom-in">
+                    <img id="img-${task.id}" src="${task.image_path}" alt="Task ${task.id}"
+                        loading="lazy" class="w-full h-full object-contain mix-blend-multiply">
+
+                    <div class="absolute bottom-2 right-2 flex flex-col gap-1 items-end pointer-events-none">
+                        <span class="px-1.5 py-0.5 bg-black/60 backdrop-blur-sm text-white text-[10px] font-medium rounded">
+                            ${task.image_width} × ${task.image_height}
+                        </span>
+                    </div>
+
+                    <!-- Lock Overlay -->
+                    <div id="lock-overlay-${task.id}" class="absolute inset-0 bg-black/40 backdrop-blur-[2px] z-20 flex items-center justify-center ${task.locked_by && task.locked_by !== reviewerId ? 'block' : 'hidden'}">
+                        <div class="bg-white/90 px-3 py-2 rounded-lg shadow-xl flex items-center gap-2">
+                            <i class="fas fa-lock text-red-500"></i>
+                            <span class="text-xs font-bold text-gray-900">${task.locked_by} 正在审核</span>
+                        </div>
+                    </div>
+
+                    <div class="absolute top-2 right-2 pointer-events-none z-10">
+                        <span title="${task.quiz_no}"
+                            class="px-1.5 py-0.5 bg-white/90 backdrop-blur-sm text-gray-900 text-[10px] font-bold rounded shadow-sm border border-gray-200">
+                            #${task.quiz_no.toString().substring(0, 12)}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="p-3">
+                    <div class="mb-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Model</span>
+                            <div class="flex gap-1">
+                                ${retryBadge}
+                                <span class="text-[10px] text-gray-400">${dateStr}</span>
+                            </div>
+                        </div>
+                        <div class="text-xs font-bold text-gray-900 truncate" title="${task.quiz_name || '未命名'}">
+                            ${task.quiz_name || '未命名'}
+                        </div>
+                        <div class="text-[10px] text-gray-400 mt-0.5 truncate">
+                            ${task.sd_model_name}
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <p class="text-xs text-gray-500 line-clamp-2 leading-relaxed" title="${task.prompt || ''}">
+                            ${task.prompt || ''}
+                        </p>
+                    </div>
+
+                    <div class="flex flex-col gap-2" id="actions-${task.id}">
+                        <button onclick="reviewTask('${task.id}', 'approve')"
+                            class="w-full flex items-center justify-center gap-2 py-2 bg-gray-900 hover:bg-black text-white text-xs font-medium rounded-lg transition-colors shadow-sm">
+                            <i class="fas fa-check"></i>
+                            确认并通过
+                        </button>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="toggleRejectForm('${task.id}')"
+                                class="flex items-center justify-center gap-2 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium rounded-lg transition-colors">
+                                <i class="fas fa-sync-alt"></i>
+                                重绘
+                            </button>
+                            <button onclick="reviewTask('${task.id}', 'reject')"
+                                class="flex items-center justify-center gap-2 py-2 bg-white border border-red-100 hover:bg-red-50 text-red-600 text-xs font-medium rounded-lg transition-colors">
+                                <i class="fas fa-trash-alt"></i>
+                                丢弃
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="reject-form-${task.id}"
+                        class="reject-form bg-gray-50 rounded-lg border border-gray-200 -mx-2 mt-4 px-4 py-4">
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">优化提示词 (Prompt)</label>
+                                <textarea id="prompt-${task.id}" rows="4"
+                                    class="w-full text-sm rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2.5">${task.prompt || ''}</textarea>
+                            </div>
+                            ${task.negative_prompt ? `
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">优化负面提示词 (Negative)</label>
+                                <textarea id="negative-prompt-${task.id}" rows="3"
+                                    class="w-full text-sm rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2.5">${task.negative_prompt}</textarea>
+                            </div>` : ''}
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1">宽度</label>
+                                    <input type="number" id="width-${task.id}" value="${task.image_width}"
+                                        class="w-full rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1">高度</label>
+                                    <input type="number" id="height-${task.id}" value="${task.image_height}"
+                                        class="w-full rounded-md border-gray-300 shadow-sm focus:border-black focus:ring-black sm:text-sm p-2">
+                                </div>
+                            </div>
+                            <textarea id="sd-model-name-${task.id}" class="hidden">${task.sd_model_name}</textarea>
+                            <div class="flex items-center gap-2 pt-2">
+                                <button onclick="reviewTask('${task.id}', 'regenerate')"
+                                    class="flex-1 bg-black hover:bg-gray-800 text-white text-xs font-medium py-2 px-4 rounded-md shadow-sm transition-colors">
+                                    确认重绘
+                                </button>
+                                <button onclick="toggleRejectForm('${task.id}')"
+                                    class="px-3 py-2 bg-white border border-gray-300 text-gray-700 text-xs font-medium rounded-md hover:bg-gray-50">
+                                    取消
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </article>
+            `;
+        }
+    </script>
+</body>
+
+</html>
